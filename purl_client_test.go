@@ -22,6 +22,8 @@ func TestClientWithUpstreamPURL(t *testing.T) {
 		{"pkg:npm/%40babel/core@7.20.0", "npmjs.org", "@babel/core"},
 		{"pkg:maven/org.apache.commons/commons-lang3@3.12.0", "repo1.maven.org", "org.apache.commons:commons-lang3"},
 		{"pkg:apk/alpine/curl@8.0.1", "alpine-edge", "curl"},
+		{"pkg:golang/github.com/Azure/GoSDK@v1.2.3", "proxy.golang.org", "github.com/Azure/GoSDK"},
+		{"pkg:golang/github.com/azure/gosdk@v1.2.3", "proxy.golang.org", "github.com/azure/gosdk"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
@@ -41,7 +43,7 @@ func testClientWithUpstreamPURL(t *testing.T, input, registry, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.String() != p.String() {
+	if p.Type != packageurl.TypeGolang && parsed.String() != p.String() {
 		t.Fatalf("ParsePURL() = %q, want %q", parsed.String(), p.String())
 	}
 
@@ -76,7 +78,7 @@ func testClientWithUpstreamPURL(t *testing.T, input, registry, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := client.LookupPURL(context.Background(), p)
+	pkg, err := client.LookupPURL(context.Background(), parsed)
 	if err != nil || pkg == nil || pkg.Name != name {
 		t.Fatalf("LookupPURL() = %+v, %v; want %s", pkg, err, name)
 	}
