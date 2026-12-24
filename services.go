@@ -62,9 +62,7 @@ func (c *Client) LookupPackagesByRepositoryURL(ctx context.Context, repositoryUR
 	return appendLinkedPages(c, ctx, *resp.JSON200, resp.HTTPResponse, maxItems)
 }
 
-// CompactPackage is the reduced package record ecosyste.ms returns when a
-// request sets compact=true. It keeps package identity, registry name and
-// counts, while omitting large fields such as repository tags and maintainers.
+// CompactPackage is the package record returned when a request sets compact=true.
 type CompactPackage struct {
 	ID                       int64                        `json:"id"`
 	UpdatedAt                time.Time                    `json:"updated_at"`
@@ -98,10 +96,7 @@ type CompactRepoMetadata struct {
 	Fork nullable.Nullable[bool]  `json:"fork"`
 }
 
-// LookupCompactPackagesByRepositoryURL looks up packages published from a
-// source repository and returns compact records. Use it when only package
-// identity and registry name are needed, for example to fetch dependents.
-// Pagination and maxItems behave as in LookupPackagesByRepositoryURL.
+// LookupCompactPackagesByRepositoryURL looks up compact package records published from a source repository.
 func (c *Client) LookupCompactPackagesByRepositoryURL(ctx context.Context, repositoryURL string, maxItems int) ([]CompactPackage, error) {
 	resp, err := c.packagesClient.LookupPackage(ctx, &packages.LookupPackageParams{
 		RepositoryURL: &repositoryURL,
