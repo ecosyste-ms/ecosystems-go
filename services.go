@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/oapi-codegen/nullable"
 
 	"github.com/ecosyste-ms/ecosystems-go/advisories"
 	"github.com/ecosyste-ms/ecosystems-go/commits"
@@ -57,6 +60,75 @@ func (c *Client) LookupPackagesByRepositoryURL(ctx context.Context, repositoryUR
 		return nil, nil
 	}
 	return appendLinkedPages(c, ctx, *resp.JSON200, resp.HTTPResponse, maxItems)
+}
+
+// CompactPackage is the reduced package record ecosyste.ms returns when a
+// request sets compact=true. It keeps package identity, registry name and
+// counts, while omitting large fields such as repository tags and maintainers.
+type CompactPackage struct {
+	ID                       int64                        `json:"id"`
+	UpdatedAt                time.Time                    `json:"updated_at"`
+	Name                     string                       `json:"name"`
+	Ecosystem                string                       `json:"ecosystem"`
+	Registry                 CompactRegistry              `json:"registry"`
+	Description              nullable.Nullable[string]    `json:"description"`
+	LatestReleaseNumber      nullable.Nullable[string]    `json:"latest_release_number"`
+	LatestReleasePublishedAt nullable.Nullable[time.Time] `json:"latest_release_published_at"`
+	RepositoryURL            nullable.Nullable[string]    `json:"repository_url"`
+	RepoMetadata             CompactRepoMetadata          `json:"repo_metadata"`
+	DependentPackagesCount   nullable.Nullable[int]       `json:"dependent_packages_count"`
+	DependentReposCount      nullable.Nullable[int]       `json:"dependent_repos_count"`
+	Downloads                nullable.Nullable[int64]     `json:"downloads"`
+	DownloadsPeriod          nullable.Nullable[string]    `json:"downloads_period"`
+	Licenses                 nullable.Nullable[string]    `json:"licenses"`
+	Status                   nullable.Nullable[string]    `json:"status"`
+	Critical                 nullable.Nullable[bool]      `json:"critical"`
+	PURL                     nullable.Nullable[string]    `json:"purl"`
+	PackageURL               string                       `json:"package_url"`
+}
+
+// CompactRegistry is the registry reference in a CompactPackage.
+type CompactRegistry struct {
+	Name string `json:"name"`
+}
+
+// CompactRepoMetadata is the repository metadata kept in a CompactPackage.
+type CompactRepoMetadata struct {
+	ID   nullable.Nullable[int64] `json:"id"`
+	Fork nullable.Nullable[bool]  `json:"fork"`
+}
+
+// LookupCompactPackagesByRepositoryURL looks up packages published from a
+// source repository and returns compact records. Use it when only package
+// identity and registry name are needed, for example to fetch dependents.
+// Pagination and maxItems behave as in LookupPackagesByRepositoryURL.
+func (c *Client) LookupCompactPackagesByRepositoryURL(ctx context.Context, repositoryURL string, maxItems int) ([]CompactPackage, error) {
+	resp, err := c.packagesClient.LookupPackage(ctx, &packages.LookupPackageParams{
+		RepositoryURL: &repositoryURL,
+	}, withCompact)
+	if err != nil {
+		return nil, fmt.Errorf("lookup compact packages by repository url: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("lookup compact packages by repository url failed with status %d", resp.StatusCode)
+	}
+	var first []CompactPackage
+	if err := json.NewDecoder(resp.Body).Decode(&first); err != nil {
+		return nil, fmt.Errorf("decode compact packages: %w", err)
+	}
+	return appendLinkedPages(c, ctx, first, resp, maxItems)
+}
+
+// withCompact asks the packages API for CompactPackage records.
+func withCompact(_ context.Context, req *http.Request) error {
+	q := req.URL.Query()
+	q.Set("compact", "true")
+	req.URL.RawQuery = q.Encode()
+	return nil
 }
 
 // GetAdvisoriesByRepoURL returns advisories associated with a source repository.

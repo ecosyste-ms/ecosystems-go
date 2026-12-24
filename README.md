@@ -110,6 +110,18 @@ dependents, err := client.GetDependentPackages(ctx, "rubygems.org", "rails", 30)
 List methods follow `Link: rel="next"` pagination and stop at the requested
 item cap when one is provided.
 
+When only package identity and registry name are needed, for example to fetch
+dependents, `LookupCompactPackagesByRepositoryURL` requests `compact=true` and
+returns smaller `CompactPackage` records:
+
+```go
+pkgs, err := client.LookupCompactPackagesByRepositoryURL(ctx, repoURL, 25)
+for _, pkg := range pkgs {
+    dependents, err := client.GetDependentPackages(ctx, pkg.Registry.Name, pkg.Name, 30)
+    // ...
+}
+```
+
 ## Options
 
 ```go

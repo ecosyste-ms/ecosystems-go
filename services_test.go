@@ -68,6 +68,115 @@ func TestLookupPackagesByRepositoryURLSignalsPageCap(t *testing.T) {
 	}
 }
 
+func TestLookupCompactPackagesByRepositoryURLFollowsLinkAndCaps(t *testing.T) {
+	var requests, compactRequests int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/packages/lookup" {
+			t.Fatalf("path = %q, want /packages/lookup", r.URL.Path)
+		}
+		requests++
+		if r.URL.Query().Get("compact") == "true" {
+			compactRequests++
+		}
+		if r.URL.Query().Get("page") == "2" {
+			if r.Header.Get("User-Agent") != "test-agent/1.0" {
+				t.Errorf("linked request User-Agent = %q", r.Header.Get("User-Agent"))
+			}
+			writeTestJSON(w, `[
+				{"id":2,"name":"b","ecosystem":"npm","registry":{"name":"npmjs.org"},"purl":"pkg:npm/b","repo_metadata":{"id":7,"fork":false}},
+				{"id":3,"name":"c","ecosystem":"npm","registry":{"name":"npmjs.org"},"purl":"pkg:npm/c","repo_metadata":{"id":7,"fork":false}}
+			]`)
+			return
+		}
+		if got := r.URL.Query().Get("repository_url"); got != "https://github.com/acme/widget" {
+			t.Fatalf("repository_url = %q", got)
+		}
+		w.Header().Set("Link", fmt.Sprintf(`<%s/packages/lookup?compact=true&page=2>; rel="next"`, "http://"+r.Host))
+		writeTestJSON(w, `[{"id":1,"updated_at":"2026-12-01T00:00:00Z","name":"a","ecosystem":"npm","registry":{"name":"npmjs.org"},"purl":"pkg:npm/a","repository_url":"https://github.com/acme/widget","repo_metadata":{"id":7,"fork":false},"description":null}]`)
+	}))
+	defer srv.Close()
+
+	client, err := NewClient("test-agent/1.0", WithPackagesServer(srv.URL))
+	if err != nil {
+		t.Fatalf("NewClient() error = %v", err)
+	}
+	got, err := client.LookupCompactPackagesByRepositoryURL(context.Background(), "https://github.com/acme/widget", 2)
+	if err != nil {
+		t.Fatalf("LookupCompactPackagesByRepositoryURL() error = %v", err)
+	}
+	if requests != 2 || compactRequests != 2 {
+		t.Fatalf("requests = %d, compact requests = %d, want 2 compact requests", requests, compactRequests)
+	}
+	if len(got) != 2 {
+		t.Fatalf("len(packages) = %d, want 2 (capped)", len(got))
+	}
+	first := got[0]
+	if first.Name != "a" || first.Ecosystem != "npm" || first.Registry.Name != "npmjs.org" || first.PURL.MustGet() != "pkg:npm/a" {
+		t.Fatalf("first package = %+v, want a from npmjs.org", first)
+	}
+	if first.RepositoryURL.MustGet() != "https://github.com/acme/widget" || !first.Description.IsNull() {
+		t.Fatalf("first package nullable fields = %+v", first)
+	}
+	if first.UpdatedAt.IsZero() || first.RepoMetadata.ID.MustGet() != 7 {
+		t.Fatalf("first package updated_at or repo_metadata not decoded: %+v", first)
+	}
+	if got[1].Name != "b" || got[1].Registry.Name != "npmjs.org" {
+		t.Fatalf("second package = %+v, want b from the linked page", got[1])
+	}
+}
+
+func TestLookupPackagesByRepositoryURLStaysFull(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("compact") {
+			t.Errorf("full lookup sent compact=%q", r.URL.Query().Get("compact"))
+		}
+		writeTestJSON(w, `[{"purl":"pkg:npm/a","name":"a","ecosystem":"npm"}]`)
+	}))
+	defer srv.Close()
+
+	client, err := NewClient("test-agent/1.0", WithPackagesServer(srv.URL))
+	if err != nil {
+		t.Fatalf("NewClient() error = %v", err)
+	}
+	if _, err := client.LookupPackagesByRepositoryURL(context.Background(), "https://github.com/acme/widget", 0); err != nil {
+		t.Fatalf("LookupPackagesByRepositoryURL() error = %v", err)
+	}
+}
+
+func TestLookupCompactPackagesByRepositoryURLStatus(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		wantErr string
+	}{
+		{name: "not found", status: http.StatusNotFound},
+		{name: "server error", status: http.StatusInternalServerError, wantErr: "status 500"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+			}))
+			defer srv.Close()
+
+			client, err := NewClient("test-agent/1.0", WithPackagesServer(srv.URL))
+			if err != nil {
+				t.Fatalf("NewClient() error = %v", err)
+			}
+			got, err := client.LookupCompactPackagesByRepositoryURL(context.Background(), "https://github.com/acme/widget", 0)
+			if tt.wantErr == "" {
+				if err != nil || got != nil {
+					t.Fatalf("got %+v, %v; want nil, nil", got, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestLookupPackagesByPURL(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.URL.Query().Get("purl"); got != "pkg:gem/rake" {
