@@ -40,9 +40,9 @@ func TestPURLToRegistry(t *testing.T) {
 
 func TestPURLToName(t *testing.T) {
 	tests := []struct {
-		name      string
-		purl      packageurl.PackageURL
-		expected  string
+		name     string
+		purl     packageurl.PackageURL
+		expected string
 	}{
 		{
 			name:     "simple npm package",
@@ -145,6 +145,22 @@ func TestParsePURL(t *testing.T) {
 				t.Errorf("Version = %q, want %q", got.Version, tt.wantVer)
 			}
 		})
+	}
+}
+
+func TestParsePURLPreservesGolangModuleCase(t *testing.T) {
+	purl, err := ParsePURL("pkg:golang/github.com/Azure/GoSDK@v1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if purl.Namespace != "github.com/Azure" {
+		t.Errorf("Namespace = %q, want %q", purl.Namespace, "github.com/Azure")
+	}
+	if purl.Name != "GoSDK" {
+		t.Errorf("Name = %q, want %q", purl.Name, "GoSDK")
+	}
+	if got := PURLToName(purl); got != "github.com/Azure/GoSDK" {
+		t.Errorf("PURLToName() = %q, want %q", got, "github.com/Azure/GoSDK")
 	}
 }
 
